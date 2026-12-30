@@ -32,6 +32,7 @@ Place this repository under `ComfyUI/custom_nodes/` and restart ComfyUI. No addi
 - **VLM**: attach images to the chat (drop, click, paste)
 - **Decision-model judge** (optional): scores each generated image for "does it match the request" and quality
 - **VRAM management**: manual `Unload` button, and an option to unload Ollama models before image generation (`auto-free` unloads only as many models as needed to reach the target free VRAM, measured from the driver)
+- **Nodes 2.0**: works with both the Vue-based node design (Nodes 2.0) and the classic canvas nodes
 - **Image ON/OFF** checkbox: turn the whole thing into a plain chat
 - Collapsible *Settings* / *Prompt* sections so the chat stays the main area
 - UI available in English / Japanese / Simplified Chinese (follows ComfyUI's language setting; reload the page after changing it)

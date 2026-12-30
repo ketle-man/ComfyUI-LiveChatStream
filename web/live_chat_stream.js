@@ -7,6 +7,7 @@ const NODE_NAME = "LiveChatStream";
 const LS_KEY = "live_chat_stream_settings";
 const NODE_W = 560;
 const UI_H = 560;
+const LOG_MIN_H = 80;
 const LIVE_INTERVAL_MS = 900;
 
 const instances = new Set();
@@ -318,14 +319,14 @@ function injectStyle() {
     const st = document.createElement("style");
     st.id = "lcs-style";
     st.textContent = `
-.lcs{display:flex;flex-direction:column;gap:4px;width:100%;height:100%;box-sizing:border-box;font-size:12px;color:var(--fg-color,#ddd)}
+.lcs{display:flex;flex-direction:column;gap:4px;width:100%;height:100%;box-sizing:border-box;font-size:12px;color:var(--fg-color,#ddd);outline:none}
 .lcs select,.lcs input[type=text],.lcs textarea{background:var(--comfy-input-bg,#222);color:var(--input-text,#ddd);border:1px solid var(--border-color,#444);border-radius:4px;padding:2px 4px;font-size:12px;min-width:0}
 .lcs button{background:var(--comfy-input-bg,#333);color:var(--input-text,#ddd);border:1px solid var(--border-color,#555);border-radius:4px;padding:2px 8px;cursor:pointer}
 .lcs button:disabled{opacity:.5;cursor:default}
 .lcs-row{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .lcs-row label{display:flex;gap:3px;align-items:center}
 .lcs-row select{flex:1}
-.lcs-log{flex:1;min-height:80px;overflow-y:auto;border:1px solid var(--border-color,#444);border-radius:4px;padding:4px;display:flex;flex-direction:column;gap:4px;background:rgba(0,0,0,.15)}
+.lcs-log{flex:1 1 0px;contain:size;min-height:${LOG_MIN_H}px;overflow-y:auto;border:1px solid var(--border-color,#444);border-radius:4px;padding:4px;display:flex;flex-direction:column;gap:4px;background:rgba(0,0,0,.15)}
 .lcs-msg{padding:4px 6px;border-radius:6px;white-space:pre-wrap;word-break:break-word;max-width:92%;user-select:text}
 .lcs-user{align-self:flex-end;background:#2b4a6f}
 .lcs-assistant{align-self:flex-start;background:#3a3a3a}
@@ -453,7 +454,8 @@ function buildUI(node) {
         const apply = () => { arrow.textContent = collapsed[key] ? "▸" : "▾"; body.style.display = collapsed[key] ? "none" : ""; };
         const grow = (dh) => {
             const min = node.computeSize()[1];
-            node.setSize([node.size[0], Math.max(min, node.size[1] + dh)]);
+            // Nodes 2.0 では表示が最小高さまで広がっていても node.size は小さいままのことがある
+            node.setSize([node.size[0], Math.max(min, Math.max(min, node.size[1]) + dh)]);
             app.graph.setDirtyCanvas(true, true);
         };
         head.onclick = () => {
@@ -468,7 +470,7 @@ function buildUI(node) {
             saveSettings({ collapsed: { ...collapsed } });
         };
         apply();
-        return { head, body, sum };
+        return { head, body, sum, grow };
     };
     const settingsSec = makeSection("settings", t("settings"), [
         el("div", { className: "lcs-row" }, el("span", { textContent: "Ollama" }), ui.ollamaNote, ui.refreshBtn),
@@ -505,8 +507,27 @@ function buildUI(node) {
         el("div", { className: "lcs-bottom" }, ui.unloadBtn, ui.status, ui.genLabel, ui.clearBtn),
     );
     ui.wrap = wrap;
+    // Nodes 2.0: UI内にフォーカスがある間は、ホイールをグラフのズームではなくログのスクロールに使う
+    wrap.dataset.captureWheel = "true";
+    wrap.tabIndex = -1;
+    wrap.addEventListener("pointerdown", (e) => {
+        if (!e.target.closest("input,textarea,select,button,label")) wrap.focus({ preventScroll: true });
+    }, true);
     for (const sel of [ui.llmSel, ui.vlmSel, ui.vlaSel, ui.presetSel, ui.vramSel]) sel.addEventListener("change", () => ui.updateSummaries());
     ui.updateSummaries();
+
+    // セクションが開いた状態で作成・読み込みされたら、ノードの高さを合わせる(表示されるまで数フレーム待つ)。
+    // 新規は開いている分だけ高くし、保存済みは保存サイズを優先して、はみ出す分だけ広げる。
+    ui.fitNode = (tries = 60) => requestAnimationFrame(() => {
+        if (!instances.has(node)) return;
+        if (!wrap.offsetHeight) { if (tries > 0) ui.fitNode(tries - 1); return; }
+        const open = settingsSec.body.offsetHeight + promptSec.body.offsetHeight;
+        const min = node.computeSize()[1];
+        // ログを最小の高さまで縮めたときに必要なノードの高さ(スロット部 + UI + クラシック表示の余白8px)
+        const need = min - UI_H + wrap.scrollHeight - (ui.log.offsetHeight - LOG_MIN_H) + 8;
+        const dh = node._configured ? need - Math.max(min, node.size[1]) : open;
+        if (open && dh > 0) settingsSec.grow(dh);
+    });
 
     ui.setStatus = (t) => { ui.status.textContent = t; };
     ui.scroll = () => { ui.log.scrollTop = ui.log.scrollHeight; };
@@ -908,9 +929,11 @@ app.registerExtension({
             instances.add(this);
 
             // response_text / thinking_text は内部用なので非表示(値は保持)
+            // hidden = Nodes 2.0(Vue)用。draw / computeSize は旧フロントのクラシック表示用
             for (const name of ["response_text", "thinking_text", "input_image_name", "prompt_text", "negative_text", "chat_p_text", "chat_n_text"]) {
                 const rw = this.widgets?.find((w) => w.name === name);
                 if (!rw) continue;
+                rw.hidden = true;
                 if (rw.element) rw.element.style.display = "none";
                 rw.draw = () => {};
                 rw.computeSize = () => [0, -4];
@@ -926,6 +949,7 @@ app.registerExtension({
             w.serialize = false;
 
             this.size = [NODE_W, UI_H + 60];
+            this._ui.fitNode();
             this._ui.loadModels();
             ensurePresets().then(refreshPresetSelects);
             return r;
@@ -943,6 +967,7 @@ app.registerExtension({
         const origConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function (info) {
             const r = origConfigure?.apply(this, arguments);
+            this._configured = true; // 保存済みのサイズを優先する(fitNode)
             refreshPresetSelects();
             this._ui?.updateImageState();
             for (const [name, area] of Object.entries(this._ui?.promptAreas || {})) area.value = widgetValue(this, name) || "";
