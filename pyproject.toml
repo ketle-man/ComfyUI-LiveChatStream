@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-livechatstream"
-description = "Chat with an LLM / VLM / VLA (Ollama) and turn the streaming reply into images - generate while the reply is still streaming, with two prompt lanes, characters, I2I and VRAM management"
-version = "0.6.0"
+description = "Chat with an LLM / VLM / Decision model (Ollama) and turn the streaming reply into images - generate while the reply is still streaming, with two prompt lanes, characters, I2I and VRAM management"
+version = "0.7.0"
 license = { file = "LICENSE" }
 dependencies = []
 
